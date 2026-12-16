@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Rider dashboard</title>
+<style>
+  :root { --bg:#f2f4f6; --card:#fff; --fg:#15212b; --muted:#5a6772; --line:#c9d1d8; --ok:#1b8a4b; --warn:#c77700; --bad:#c2362b; --accent:#1f6fb5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#10171d; --card:#18222a; --fg:#e6ebef; --muted:#9aa7b2; --line:#2c3945; --ok:#4cc27f; --warn:#f0a63c; --bad:#f0685c; --accent:#5aa9e6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:20px 16px 48px; background:var(--bg); color:var(--fg); font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 900px; margin: 0 auto; display:flex; flex-direction:column; gap:16px; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+  h1 { margin:0; font-size:1.6rem; }
+  .pill { padding:4px 12px; border-radius:999px; font-weight:600; font-size:.9rem; border:1px solid var(--line); background:var(--card); }
+  .pill.ok { color:var(--ok); } .pill.warn { color:var(--warn); } .pill.bad { color:var(--bad); }
+  .status { background:var(--card); border:1px solid var(--line); border-left:6px solid var(--ok); border-radius:8px; padding:16px; font-size:1.3rem; font-weight:700; }
+  .status.warn { border-left-color:var(--warn); } .status.bad { border-left-color:var(--bad); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; min-width:0; }
+  .label { font-size:.75rem; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .value { font-size:1.4rem; font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+  .small { font-size:.85rem; color:var(--muted); }
+  .buttons { display:flex; flex-wrap:wrap; gap:10px; }
+  button { font:inherit; padding:10px 16px; border-radius:8px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer; }
+  button:active { opacity:.8; }
+  #msg { min-height:1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Smart Rider dashboard</h1>
+    <span id="conn" class="pill bad">Waiting for helmet</span>
+  </header>
+
+  <div id="status" class="status">No data yet</div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Worn</div><div class="value" id="worn">-</div></div>
+    <div class="card"><div class="label">Chin strap</div><div class="value" id="strap">-</div></div>
+    <div class="card"><div class="label">Alcohol (MQ-3)</div><div class="value" id="alcohol">-</div></div>
+    <div class="card"><div class="label">Eyes closed</div><div class="value" id="eyes">-</div></div>
+    <div class="card"><div class="label">Impact peak</div><div class="value" id="peak">-</div></div>
+    <div class="card"><div class="label">Last jaw gesture</div><div class="value" id="gesture">-</div></div>
+    <div class="card"><div class="label">Phone / jaw control</div><div class="value" id="phone">-</div></div>
+    <div class="card"><div class="label">Head accelerometer (g)</div><div class="value" id="head" style="font-size:1rem">-</div></div>
+    <div class="card"><div class="label">Chin accelerometer (g)</div><div class="value" id="chin" style="font-size:1rem">-</div></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Test the helmet outputs</div>
+    <div class="buttons" style="margin-top:8px">
+      <button data-cmd="buzzer">Buzzer</button>
+    </div>
+    <div id="msg" class="small"></div>
+  </div>
+</main>
+
+<script>
+const API_KEY = "";
+const DB = "";
+const EMAIL = "";
+const PASSWORD = "";
+const LATEST = DB + "/helmet/latest.json";
+const COMMAND = DB + "/helmet/command.json";
+
+// Sign in with the same email and password as the helmet, then use the token on every request.
+let idToken = null, tokenAt = 0;
+async function token() {
+  if (idToken && Date.now() - tokenAt < 50 * 60 * 1000) return idToken;
+  const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" + API_KEY, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: EMAIL, password: PASSWORD, returnSecureToken: true })
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error("sign-in failed: " + ((j.error && j.error.message) || r.status));
+  idToken = j.idToken; tokenAt = Date.now();
+  return idToken;
+}
+
+const $ = id => document.getElementById(id);
+let lastTs = null, lastChange = 0;
+let peakShown = 0, peakAt = 0, lastGesture = "-", gestureAt = 0;
+
+const ALCOHOL_WARN = 1200, ALCOHOL_DANGER = 2000, DROWSY_WARN = 800, DROWSY_DANGER = 2000;
+
+function setStatus(text, cls) { const el = $("status"); el.textContent = text; el.className = "status " + (cls || ""); }
+function setConn(text, cls) { const el = $("conn"); el.textContent = text; el.className = "pill " + cls; }
+const v3 = o => o ? [o.x, o.y, o.z].map(n => Number(n).toFixed(2)).join(", ") : "-";
+
+function render(d) {
+  $("worn").textContent = d.worn ? "Yes" : "No";
+  $("strap").textContent = d.strapFastened ? "Fastened" : "Open";
+  $("alcohol").textContent = d.alcohol;
+  $("eyes").textContent = d.eyeClosedMs >= 500 ? (d.eyeClosedMs / 1000).toFixed(1) + " s" : "Open";
+  $("head").textContent = v3(d.head);
+  $("chin").textContent = v3(d.chin);
+  $("phone").textContent = (d.phone ? "Linked" : "Not linked") + " / " + (d.jawControl ? "on" : "off");
+
+  const now = Date.now();
+  if (d.peakG >= peakShown || now - peakAt > 10000) { peakShown = d.peakG; peakAt = now; }
+  $("peak").textContent = peakShown.toFixed(2) + " g";
+  if (d.gesture) { lastGesture = d.gesture; gestureAt = now; }
+  $("gesture").textContent = lastGesture;
+
+  let t = "Ready to ride", cls = "";
+  if (!d.worn) { t = "Helmet not worn"; cls = "warn"; }
+  else if (peakShown >= 3.0 && now - peakAt < 10000) { t = "Impact detected"; cls = "bad"; }
+  else if (d.alcohol >= ALCOHOL_DANGER) { t = "Alcohol detected"; cls = "bad"; }
+  else if (d.eyeClosedMs >= DROWSY_DANGER) { t = "Drowsiness"; cls = "bad"; }
+  else if (!d.strapFastened) { t = "Chin strap open"; cls = "warn"; }
+  else if (d.alcohol >= ALCOHOL_WARN) { t = "Possible alcohol"; cls = "warn"; }
+  else if (d.eyeClosedMs >= DROWSY_WARN) { t = "Eyes closing"; cls = "warn"; }
+  setStatus(t, cls);
+}
+
+async function poll() {
+  try {
+    const r = await fetch(LATEST + "?auth=" + await token(), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status + (r.status === 401 ? " (sign-in or database rules problem)" : ""));
+    const d = await r.json();
+    if (!d) { setConn("No data in database yet", "warn"); return; }
+    const key = String(d.uptimeS);
+    if (key !== lastTs) { lastTs = key; lastChange = Date.now(); }
+    const age = Date.now() - lastChange;
+    if (age < 6000) { setConn("Helmet online", "ok"); render(d); }
+    else { setConn("Helmet offline (no update for " + Math.round(age / 1000) + " s)", "bad"); render(d); }
+  } catch (e) {
+    setConn("Cannot reach Firebase: " + e.message, "bad");
+  }
+}
+
+document.querySelectorAll("button[data-cmd]").forEach(b => b.addEventListener("click", async () => {
+  const cmd = b.dataset.cmd;
+  try {
+    const r = await fetch(COMMAND + "?auth=" + await token(), { method: "PUT", body: JSON.stringify(cmd) });
+    $("msg").textContent = r.ok ? "Sent " + cmd + ". The helmet picks it up within a few seconds." : "Could not send (HTTP " + r.status + "). Check the database rules.";
+  } catch (e) { $("msg").textContent = "Could not send: " + e.message; }
+}));
+
+poll();
+setInterval(poll, 1000);
+</script>
+</body>
+</html>
