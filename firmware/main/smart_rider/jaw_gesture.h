@@ -1,22 +1,4 @@
 #pragma once
-// Jaw clench gesture detector for the smart helmet.
-//
-// Inputs: one sample (in g) from the head ADXL345 and one from the chin ADXL345,
-// about 400 samples per second. Output: how many clenches the rider did in a row.
-//
-// How it works:
-//   1. Each sensor has its slow part (gravity, head tilt) removed with a baseline filter.
-//   2. The size of what is left is smoothed into an "envelope" for each sensor.
-//   3. signal = chin envelope - head envelope. Road vibration and bumps hit both sensors,
-//      so they cancel. A jaw clench mostly shows on the chin sensor, so it remains.
-//   4. A clench starts when signal >= onG and ends when it stays below offG for a short time.
-//   5. Clenches that follow each other closely are counted as one gesture. When the rider
-//      pauses, the gesture is finished and update() returns the count once.
-//
-// False-trigger protection: only works when 'active' is true, ignores strong vibration,
-// needs a quiet moment before the first clench (so talking never starts a gesture),
-// rejects clenches that are too short or too long, and drops sequences with too many clenches.
-
 #include <stdint.h>
 #include <math.h>
 

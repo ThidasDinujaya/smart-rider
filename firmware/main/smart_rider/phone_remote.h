@@ -1,21 +1,4 @@
 #pragma once
-// Bluetooth remote for the phone. The ESP32-S3 shows up as a Bluetooth input device called
-// "Helmet Remote" and can do two things:
-//   1. Media keys: play/pause, next track, previous track.
-//   2. Mouse pointer: tap a fixed spot on the screen (used for Accept and Decline order buttons).
-//
-// No extra hardware: it uses the Bluetooth radio inside the ESP32-S3 and only the BLE library
-// that comes with the Arduino-ESP32 core.
-//
-// How the screen tap works: phones accept a Bluetooth mouse, but only as relative movement.
-// So tapAt() first slams the pointer into the top-left corner (it cannot go further), then moves
-// it a calibrated number of mouse counts right and down, and clicks. The counts for the Accept
-// and Decline buttons are found once with the Serial Monitor commands in smart_rider.ino.
-// iPhone: Settings > Accessibility > Touch > AssistiveTouch must be ON (a click then acts as a tap).
-// Android: a Bluetooth mouse click acts as a tap with no setting needed.
-//
-// Pairing: open the phone's Bluetooth settings and choose "Helmet Remote". If you paired an
-// older version of this firmware, "Forget" the helmet on the phone first and pair again.
 
 #include <Arduino.h>
 #include <BLEDevice.h>
